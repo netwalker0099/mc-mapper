@@ -228,12 +228,21 @@
   function fit() {               // show the main explored area around spawn (far-flung trips don't count)
     var r = state.meta.regions;
     if (!r.length) return goSpawn();
-    var sp = state.meta.spawn, NEAR = 64;           // regions = 32,768 blocks
+    // the connected explored area around spawn: regions reached from spawn's region through
+    // neighbours at most GAP regions apart; isolated trips elsewhere are left out of the fit
+    var sp = state.meta.spawn, GAP = 2;
     var xs = r.map(function (q) { return q[0]; }).sort(function (a, b) { return a - b; });
     var zs = r.map(function (q) { return q[1]; }).sort(function (a, b) { return a - b; });
     var cx = sp ? Math.floor(sp[0] / 512) : pct(xs, 0.5), cz = sp ? Math.floor(sp[2] / 512) : pct(zs, 0.5);
-    var near = r.filter(function (q) { return Math.abs(q[0] - cx) <= NEAR && Math.abs(q[1] - cz) <= NEAR; });
-    if (!near.length) near = r;
+    var left = r.slice(), near = [], queue = [];
+    left.sort(function (a, b) { return Math.max(Math.abs(a[0] - cx), Math.abs(a[1] - cz)) - Math.max(Math.abs(b[0] - cx), Math.abs(b[1] - cz)); });
+    queue.push(left.shift());                      // start from the region nearest spawn
+    while (queue.length) {
+      var q = queue.pop(); near.push(q);
+      for (var i = left.length - 1; i >= 0; i--) {
+        if (Math.abs(left[i][0] - q[0]) <= GAP && Math.abs(left[i][1] - q[1]) <= GAP) queue.push(left.splice(i, 1)[0]);
+      }
+    }
     var x0 = cx, x1 = cx + 1, z0 = cz, z1 = cz + 1;
     near.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0] + 1); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1] + 1); });
     state.cx = (x0 + x1) * 256; state.cz = (z0 + z1) * 256;
