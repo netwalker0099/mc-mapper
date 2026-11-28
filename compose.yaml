@@ -10,6 +10,7 @@ services:
     environment:
       TZ: America/Chicago
       INTERVAL: "1800"
+      WORKERS: "2"          # matches cpus: 2
       WORLDS: "public=/worlds/public kids=/worlds/kids creative=/worlds/creative"
     cpus: 2
     mem_limit: 2g

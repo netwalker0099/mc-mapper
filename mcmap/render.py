@@ -253,43 +253,63 @@ def data_tile(sy, fy, bid, ok, min_y):
     return out
 
 
-def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn=None, force=False, log=print):
+def _render_one(args):
+    """Worker: render one region file into its four output files. Returns (name, rx, rz, drawn)."""
+    f, out_dir, min_y, height, nether = args
+    f, out_dir = pathlib.Path(f), pathlib.Path(out_dir)
+    rx, rz = region.region_coords(f)
+    blocks = BlockIds()            # per region: one byte of block id is plenty for 512 x 512 columns
+    sy, fy, bid, ok = render_region(f, min_y, height, blocks, nether)
+    if not ok.any():
+        return f.name, rx, rz, False
+    img = colorize(sy, fy, bid, ok, blocks, sea=sea_level(min_y, nether), nether=nether)
+    Image.fromarray(img, "RGBA").save(out_dir / f"r.{rx}.{rz}.png", optimize=True)
+    Image.fromarray(img, "RGBA").resize((128, 128), Image.LANCZOS).save(out_dir / f"r.{rx}.{rz}.q.png", optimize=True)
+    Image.fromarray(data_tile(sy, fy, bid, ok, min_y), "RGBA").save(out_dir / f"r.{rx}.{rz}.d.png", optimize=True)
+    (out_dir / f"r.{rx}.{rz}.json").write_text(json.dumps(blocks.names, separators=(",", ":")))
+    return f.name, rx, rz, True
+
+
+def sea_level(min_y, nether):
+    return 32 if nether else SEA if min_y < 0 else 50
+
+
+def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn=None, force=False, log=print, workers=None):
+    """Render changed regions in parallel (WORKERS env, default: CPUs available to the process)."""
+    import concurrent.futures
+    import os
     region_dir, out_dir = pathlib.Path(region_dir), pathlib.Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cache_f = out_dir / "cache.json"
     cache = json.loads(cache_f.read_text()) if cache_f.exists() and not force else {}
     meta_f = out_dir / "meta.json"
     nether = "nether" in label.lower()
-    regions, done, t0 = [], 0, time.time()
+    regions, todo, stamps, t0 = [], [], {}, time.time()
     for f in sorted(region_dir.glob("r.*.*.mca")):
         st = f.stat()
         if st.st_size < 8192:
             continue
         rx, rz = region.region_coords(f)
-        key = f.name
-        stamp = [st.st_size, int(st.st_mtime)]
-        png = out_dir / f"r.{rx}.{rz}.png"
-        if cache.get(key) == stamp and png.exists():
+        stamps[f.name] = [st.st_size, int(st.st_mtime)]
+        if cache.get(f.name) == stamps[f.name] and (out_dir / f"r.{rx}.{rz}.png").exists():
             regions.append([rx, rz])
-            continue
-        blocks = BlockIds()            # per region: one byte of block id is plenty for 512 x 512 columns
-        sy, fy, bid, ok = render_region(f, min_y, height, blocks, nether)
-        if not ok.any():
-            continue
-        img = colorize(sy, fy, bid, ok, blocks, sea=32 if nether else SEA if min_y < 0 else 50, nether=nether)
-        Image.fromarray(img, "RGBA").save(png, optimize=True)
-        Image.fromarray(img, "RGBA").resize((128, 128), Image.LANCZOS).save(out_dir / f"r.{rx}.{rz}.q.png", optimize=True)
-        Image.fromarray(data_tile(sy, fy, bid, ok, min_y), "RGBA").save(out_dir / f"r.{rx}.{rz}.d.png", optimize=True)
-        (out_dir / f"r.{rx}.{rz}.json").write_text(json.dumps(blocks.names, separators=(",", ":")))
-        cache[key] = stamp
-        regions.append([rx, rz])
-        done += 1
-        if done % 10 == 0:              # keep progress if the run is interrupted
-            cache_f.write_text(json.dumps(cache))
-    meta = {"label": label, "min_y": min_y, "height": height, "sea": 32 if nether else SEA if min_y < 0 else 50, "regions": regions,
-            "spawn": spawn, "rendered": time.strftime("%Y-%m-%d %H:%M"),
-            "contours": [8, 32]}
+        else:
+            todo.append(f)
+    if not workers:                 # a Docker CPU quota does not show in the CPU count: set WORKERS there
+        workers = int(os.environ.get("WORKERS", 0)) or min(4, os.cpu_count() or 1)
+    workers = max(1, min(workers, len(todo) or 1, 61))
+    done = 0
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, workers)) as ex:
+        for name, rx, rz, drawn in ex.map(_render_one, [(str(f), str(out_dir), min_y, height, nether) for f in todo]):
+            cache[name] = stamps[name]
+            if drawn:
+                regions.append([rx, rz])
+            done += 1
+            if done % 10 == 0:          # keep progress if the run is interrupted
+                cache_f.write_text(json.dumps(cache))
+    meta = {"label": label, "min_y": min_y, "height": height, "sea": sea_level(min_y, nether), "regions": sorted(regions),
+            "spawn": spawn, "rendered": time.strftime("%Y-%m-%d %H:%M"), "contours": [8, 32]}
     meta_f.write_text(json.dumps(meta, separators=(",", ":")))
     cache_f.write_text(json.dumps(cache))
-    log(f"{label}: {len(regions)} regions, {done} re-rendered in {time.time() - t0:.1f}s")
+    log(f"{label}: {len(regions)} regions, {done} re-rendered in {time.time() - t0:.1f}s with {workers} workers", flush=True)
     return meta
