@@ -22,9 +22,9 @@
     var d = new Date(iso);
     return isNaN(d) ? iso : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
-  function toast(msg) {
-    var t = $('toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  function toast(msg, err) {
+    var t = $('toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = ''; }, err ? 6000 : 2600);
   }
   function getJSON(name) {
     return fetch(DATA + name, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; });
@@ -78,7 +78,7 @@
     return getJSON('history.json').then(function (h) { history = h || []; renderHistory(); }).catch(function () {});
   }
   function renderHistory() {
-    var el = $('history');
+    var el = $('histbody');
     if (!history.length) { el.innerHTML = '<p class="sum">No refreshes recorded yet.</p>'; return; }
     var recent = history.slice().reverse();
     var normal = recent.filter(function (r) { return !r.force && r.ok !== false; }).slice(0, 10);
@@ -86,13 +86,14 @@
     var rows = recent.slice(0, 20).map(function (r) {
       var parts = (r.parts || []).map(function (p) { return p.world + ' ' + p.dim.replace('the_', '') + ': ' + p.rendered + ' in ' + fmt(p.seconds); }).join('\n');
       return '<tr title="' + parts.replace(/"/g, '&quot;') + '"><td>' + when(r.started) + '</td><td>' + (r.trigger || '') +
-        (r.force ? ' · all' : '') + '</td><td>' + fmt(r.seconds) + '</td><td>' + (r.rendered != null ? r.rendered : '') +
-        (r.total != null ? ' / ' + r.total : '') + '</td><td>' + (r.ok === false ? 'failed' : 'ok') + '</td></tr>';
+        (r.force ? ' · all' : '') + '</td><td class="n">' + fmt(r.seconds) + '</td><td class="n">' + (r.rendered != null ? r.rendered : '') +
+        (r.total != null ? ' / ' + r.total : '') + '</td>' + (r.ok === false ? '<td class="st bad"><span class="dot bad"></span>failed' :
+        '<td class="st"><span class="dot ok"></span>ok') + '</td></tr>';
     }).join('');
     el.innerHTML = '<p class="sum">Typical refresh (last ' + normal.length + '): <b>' + fmt(avg(normal)) + '</b>' +
       (full.length ? ' · full redraw: <b>' + fmt(full[0].seconds) + '</b> (' + when(full[0].started) + ')' : '') +
       '. Nightly at 03:15. Hover a row for the per-world times.</p>' +
-      '<table><tr><th>Started</th><th>By</th><th>Took</th><th>Regions drawn</th><th></th></tr>' + rows + '</table>';
+      '<table class="list"><tr><th>Started</th><th>By</th><th class="n">Took</th><th class="n">Regions</th><th></th></tr>' + rows + '</table>';
   }
 
   // ---------------------------------------------------------------- buttons
@@ -104,7 +105,7 @@
         toast(mode === 'all' ? 'Full redraw requested: starts within 10 s' : 'Refresh requested: starts within 10 s');
         pending = Date.now(); clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500);
       })
-      .catch(function (e) { toast('Refresh failed: ' + e.message); });
+      .catch(function (e) { toast('Refresh failed: ' + e.message, true); });
   }
   if (url) {
     ctl.hidden = false;
@@ -114,10 +115,13 @@
       if (confirm('Redraw every region of every world?' + (full ? ' The last full redraw took ' + fmt(full.seconds) + '.' : '') +
                   ' The map stays usable meanwhile.')) request('all');
     };
-    $('histbtn').onclick = function () {
-      var el = $('history'); el.hidden = !el.hidden;
-      if (!el.hidden) loadHistory();
+    var showHistory = function (on) {
+      $('history').hidden = !on; $('histbtn').classList.toggle('on', on);
+      $('histbtn').setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) loadHistory();
     };
+    $('histbtn').onclick = function () { showHistory($('history').hidden); };
+    $('histclose').onclick = function () { showHistory(false); };
   }
   loadHistory();
   poll();

@@ -88,3 +88,10 @@ python tools/extract_colors.py client.jar
 26.x notes: palette entries with block states are `{"id", "properties"}` (older: `{"Name",
 "Properties"}`); biomes keep colours in `effects` (`water_color`, `grass_color`,
 `foliage_color`, `dry_foliage_color`, `grass_color_modifier`).
+
+## Look
+
+The viewer uses the homelab's shared design system: `viewer/ui.css` is a byte-identical copy of
+gameadmin's `static/ui.css` (Homelab repo, `docs/design.md`); re-copy it when that changes.
+Inside gameadmin the `<!--NAV-->` marker becomes `<script src="/ui.js">`, which adds the panel's
+icon rail; standalone (devserver) the page has no rail.

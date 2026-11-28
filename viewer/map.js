@@ -86,7 +86,7 @@
   function paint() {
     var w = canvas.clientWidth, h = canvas.clientHeight, s = state.scale;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#0b0f15'; ctx.fillRect(0, 0, w, h);
+    ctx.clearRect(0, 0, w, h);          // ungenerated land shows the stage behind (themed in map.css)
     if (!state.meta) return;
     ctx.imageSmoothingEnabled = s < 1;
     var tl = toWorld(0, 0), br = toWorld(w, h);
@@ -172,7 +172,7 @@
     } else {
       var water = d.depth > 0 ? (/water|seagrass|kelp|bubble/.test(d.block) ? ' · ' : ' · under water, ') + d.depth + ' deep' : '';
       el.innerHTML = '<span class="k">X</span> <b>' + x + '</b>  <span class="k">Y</span> <b>' + d.y + '</b>  <span class="k">Z</span> <b>' + z + '</b>' +
-        '<br><span class="k">' + d.block.replace(/_/g, ' ') + water + '</span>' +
+        '<br><span class="blk">' + d.block.replace(/_/g, ' ') + '</span><span class="k">' + water + '</span>' +
         (d.biome && d.biome !== 'unknown' ? '<br><span class="k">biome</span> ' + nice(d.biome) : '');
       el.dataset.tp = '/tp @s ' + x + ' ' + (d.y + 1) + ' ' + z;
       return;
@@ -224,17 +224,32 @@
   $('zout').onclick = function () { zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / 1.5); };
   $('home').onclick = function () { goSpawn(); };
   $('grid').onchange = function () { state.grid = this.checked; draw(); };
-  $('style').value = state.style;
-  $('style').onchange = function () {
-    state.style = this.value;
+
+  // segmented pickers (dimension, style): buttons with data-v, the chosen one .on
+  function segSet(el, v) {
+    Array.prototype.forEach.call(el.children, function (b) {
+      var on = b.getAttribute('data-v') === v;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function segOn(el, fn) {
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-v]');
+      if (b && el.contains(b)) fn(b.getAttribute('data-v'));
+    });
+  }
+  segSet($('style'), state.style);
+  segOn($('style'), function (v) {
+    if (v === state.style) return;
+    state.style = v; segSet($('style'), v);
     try { localStorage.setItem('mcmap-style', state.style); } catch (e) { /* private mode */ }
     if (state.meta) legend();
     draw();
-  };
+  });
 
-  function toast(msg) {
-    var t = $('toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('show'); }, 1600);
+  function toast(msg, err) {
+    var t = $('toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = ''; }, 1600);
   }
 
   // ---------------------------------------------------------------- worlds, URL state
@@ -286,37 +301,51 @@
     var m = state.meta;
     var terrainStyle = state.style !== 'elevation' && (m.styles || []).indexOf('terrain') >= 0;
     $('legend').innerHTML = (terrainStyle
-      ? 'Terrain: block colours from the game\'s textures, grass, leaves and water tinted by biome. ' +
-        'Lighter edge = higher than the block to the north. Faint contours every 16 blocks.'
-      : 'Elevation (sea level ' + m.sea + ')' +
+      ? '<div class="lh">Terrain</div><p>Block colours from the game\'s textures; grass, leaves and water tinted by biome. ' +
+        'Lighter edge = higher than the block to the north. Faint contours every 16 blocks.</p>'
+      : '<div class="lh">Elevation <span>sea level ' + m.sea + '</span></div>' +
         '<div class="bar" style="background:linear-gradient(90deg,#3c5a3c,#588c52 22%,#78a55a 32%,#afb96e 45%,#c4aa6e 55%,#a5825f 66%,#8c827d 78%,#cdcdd2 90%,#fafafc)"></div>' +
         '<div class="ends"><span>low</span><span>' + m.sea + '</span><span>high</span></div>' +
-        'Contours every ' + m.contours[0] + ' blocks (darker every ' + m.contours[1] + '). Blue = water, darker = deeper.') +
-      '<br>Click a spot to copy a /tp command. Rendered ' + m.rendered + '.';
+        '<p>Contours every ' + m.contours[0] + ' blocks (darker every ' + m.contours[1] + '). Blue = water, darker = deeper.</p>') +
+      '<p class="foot">Click a spot to copy a /tp command. Rendered ' + m.rendered + '.</p>';
     var w = (index.worlds.filter(function (x) { return x.name === state.world; })[0] || {});
-    $('info').textContent = (w.version ? 'Minecraft ' + w.version + ' · ' : '') + m.regions.length + ' regions';
+    info((w.version ? 'Minecraft ' + w.version + ' · ' : '') + m.regions.length + ' regions');
   }
+
+  function info(text, bad) { var el = $('info'); el.textContent = text; el.className = 'pill' + (bad ? ' bad' : ''); }
 
   function loadDim(keepView) {
     getJSON(base() + 'meta.json').then(function (m) {
       state.meta = m; legend();
       if (!keepView) fit(); else draw();
       if (mouse) readout(mouse.x, mouse.y);
-    }).catch(function (e) { $('info').textContent = 'No map data: ' + e.message; state.meta = null; draw(); });
+    }).catch(function (e) { info('No map data: ' + e.message, true); state.meta = null; draw(); });
   }
 
   function fillDims(sel) {
-    var w = index.worlds.filter(function (x) { return x.name === state.world; })[0];
+    var w = index.worlds.filter(function (x) { return x.name === state.world; })[0], dims = w ? w.dims : [];
     $('dim').innerHTML = '';
-    (w ? w.dims : []).forEach(function (d) {
-      var o = document.createElement('option'); o.value = d.key; o.textContent = d.label; $('dim').appendChild(o);
+    dims.forEach(function (d) {
+      var b = document.createElement('button'); b.type = 'button';
+      b.setAttribute('data-v', d.key); b.textContent = d.label; $('dim').appendChild(b);
     });
-    state.dim = sel && w && w.dims.some(function (d) { return d.key === sel; }) ? sel : ($('dim').value || 'overworld');
-    $('dim').value = state.dim;
+    state.dim = sel && dims.some(function (d) { return d.key === sel; }) ? sel : ((dims[0] || {}).key || 'overworld');
+    showDim();
+  }
+
+  function showDim() {           // the chosen dimension in the picker and the breadcrumb
+    var w = index.worlds.filter(function (x) { return x.name === state.world; })[0];
+    var d = (w ? w.dims : []).filter(function (x) { return x.key === state.dim; })[0];
+    segSet($('dim'), state.dim);
+    $('crumb').textContent = d ? d.label : state.dim;
+    document.title = state.world + ' · ' + (d ? d.label : state.dim) + ' · Minecraft maps';
   }
 
   $('world').onchange = function () { state.world = this.value; fillDims(); loadDim(false); };
-  $('dim').onchange = function () { state.dim = this.value; loadDim(false); };
+  segOn($('dim'), function (v) {
+    if (v === state.dim) return;
+    state.dim = v; showDim(); loadDim(false);
+  });
 
   getJSON(DATA + 'index.json').then(function (ix) {
     index = ix;
@@ -332,7 +361,7 @@
       state.cx = +h[2] || 0; state.cz = +h[3] || 0; state.scale = Math.min(32, Math.max(1 / 16, +h[4] || 1));
       loadDim(true);
     } else loadDim(false);
-  }).catch(function (e) { $('info').textContent = 'No maps rendered yet (' + e.message + ')'; });
+  }).catch(function (e) { info('No maps rendered yet (' + e.message + ')', true); });
 
   // after a refresh: drop cached tiles and reload the current dimension, keeping the view
   window.mcmap = { reload: function () { tiles = {}; if (state.world && state.dim) loadDim(true); } };
