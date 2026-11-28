@@ -7,6 +7,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var ctl = $('refreshctl'), url = ctl && ctl.getAttribute('data-url');
   var DATA = 'data/', wasRunning = null, pollTimer = 0, history = [];
+  var pending = 0, lastFinished;   // time of our last request; finished time of the last run seen
 
   function fmt(sec) {
     if (sec == null) return '…';
@@ -51,14 +52,20 @@
       p.hidden = true;
     }
     if (url) { $('refresh').disabled = running; $('redraw').disabled = running; }
-    if (wasRunning && !running && s) {          // a render just finished: show the new tiles
+    // a render just finished (seen running, or a short one that started and ended between polls)
+    var newFinish = !running && s && s.finished && lastFinished !== undefined && s.finished !== lastFinished;
+    if ((wasRunning && !running && s) || newFinish) {
       if (s.state !== 'failed') toast('Map refreshed in ' + fmt(s.elapsed_seconds));
       if (window.mcmap && window.mcmap.reload) window.mcmap.reload();
       loadHistory();
+      pending = 0;
     }
+    if (running) pending = 0;
+    if (pending && Date.now() - pending > 90000) pending = 0;     // request never picked up: stop hurrying
     wasRunning = running;
+    lastFinished = s ? s.finished || null : null;
     clearTimeout(pollTimer);
-    pollTimer = setTimeout(poll, running ? 2500 : 30000);
+    pollTimer = setTimeout(poll, running || pending ? 2500 : 30000);
   }
   function poll() { getJSON('status.json').then(show).catch(function () { show(null); }); }
 
@@ -95,7 +102,7 @@
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
       .then(function () {
         toast(mode === 'all' ? 'Full redraw requested: starts within 10 s' : 'Refresh requested: starts within 10 s');
-        wasRunning = false; clearTimeout(pollTimer); pollTimer = setTimeout(poll, 3000);
+        pending = Date.now(); clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500);
       })
       .catch(function (e) { toast('Refresh failed: ' + e.message); });
   }
