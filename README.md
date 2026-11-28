@@ -7,6 +7,17 @@ small self-contained web viewer. Built for the Taylor House game admin panel
 
 ## What it draws
 
+Two styles, switchable in the viewer:
+
+- **Terrain** (default): the colour of the top block (leaves, snow and plants included, like an
+  in-game map), averaged from the game's own textures; grass, leaves and water tinted by the
+  biome as in game; relief shading like an in-game map; faint contours every 16 blocks.
+- **Elevation**: the topographic view below.
+
+Mouse-over shows x / y / z, the block, water depth and the **biome**.
+
+### Elevation style
+
 - **Elevation colours** (green lowlands → tan → brown → grey → snow-white peaks), relative to
   sea level, with **hill shading**.
 - **Contour lines** every 8 blocks, darker every 32 (drawn from a 3x3-median of the ground, so
@@ -47,6 +58,22 @@ pip install playwright && python tests/browser_check.py   # drives Edge: readout
 
 ## Deploy (docker-personal)
 
-`compose.yaml` builds `homelab/mcmap` and re-renders the three worlds every 30 minutes,
-read-only mounts, 2 CPUs, low priority. gameadmin serves `viewer/` at `/maps/` and `out/` at
+`compose.yaml` builds `homelab/mcmap` and re-renders the three worlds every night at 03:15
+(`RUN_AT`; changed regions only), read-only mounts, 2 CPUs, low priority. Manual run:
+`docker compose exec mcmap sh -c 'python -m mcmap /out $WORLDS'` (`--force` redraws everything). gameadmin serves `viewer/` at `/maps/` and `out/` at
 `/maps/data/` straight from `/data/stacks/mcmap` (it already mounts `/data/stacks` read-only).
+
+## Block colours
+
+`mcmap/colors.json` (block -> average top-face colour + biome tint kind) and `mcmap/biomes.json`
+(biome -> grass / foliage / water colours) are generated from the Minecraft client jar; only these
+numbers are kept, no textures. Regenerate after a Minecraft update that adds blocks or biomes:
+
+```sh
+# client jar URL: https://piston-meta.mojang.com/mc/game/version_manifest_v2.json -> version -> downloads.client
+python tools/extract_colors.py client.jar
+```
+
+26.x notes: palette entries with block states are `{"id", "properties"}` (older: `{"Name",
+"Properties"}`); biomes keep colours in `effects` (`water_color`, `grass_color`,
+`foliage_color`, `dry_foliage_color`, `grass_color_modifier`).

@@ -1,5 +1,5 @@
 # mc-mapper on docker-personal (/data/stacks/mcmap): renders the Minecraft worlds into
-# topographic map tiles in ./out every 30 minutes (changed regions only). The worlds are mounted
+# map tiles in ./out every night at 03:15 (changed regions only). The worlds are mounted
 # read-only; gameadmin serves ./viewer and ./out at https://gameadmin.weareninjas.org/maps/.
 services:
   mcmap:
@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: America/Chicago
-      INTERVAL: "1800"
+      RUN_AT: "03:15"       # nightly, local time (TZ); "interval" = every INTERVAL seconds
       WORKERS: "2"          # matches cpus: 2
       WORLDS: "public=/worlds/public kids=/worlds/kids creative=/worlds/creative"
     cpus: 2

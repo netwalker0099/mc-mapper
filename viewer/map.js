@@ -7,7 +7,8 @@
   var DATA = (document.body.getAttribute('data-base') || 'data/').replace(/\/?$/, '/');
   var $ = function (id) { return document.getElementById(id); };
   var canvas = $('map'), ctx = canvas.getContext('2d');
-  var state = { world: null, dim: null, meta: null, cx: 0, cz: 0, scale: 1, grid: false };
+  var state = { world: null, dim: null, meta: null, cx: 0, cz: 0, scale: 1, grid: false, style: 'terrain' };
+  try { state.style = localStorage.getItem('mcmap-style') || 'terrain'; } catch (e) { /* private mode */ }
   var tiles = {};      // key -> {img, quarter, data:Uint8ClampedArray|null, names:[]|null}
   var index = null, mouse = null, dpr = 1, raf = 0;
 
@@ -22,21 +23,21 @@
   function base() { return DATA + encodeURIComponent(state.world) + '/' + state.dim + '/'; }
 
   function tile(rx, rz, quarter) {
-    var key = state.world + '/' + state.dim + '/' + rx + '.' + rz;
+    var key = state.world + '/' + state.dim + '/' + state.style + '/' + rx + '.' + rz;
     var t = tiles[key];
     if (!t) { t = tiles[key] = { full: null, quarter: null }; }
     var want = quarter ? 'quarter' : 'full';
     if (!t[want]) {
       var img = new Image();
       img.onload = draw;
-      img.src = base() + 'r.' + rx + '.' + rz + (quarter ? '.q' : '') + '.png';
+      img.src = base() + 'r.' + rx + '.' + rz + (state.style === 'elevation' ? '.e' : '') + (quarter ? '.q' : '') + '.png';
       t[want] = img;
     }
     return t;
   }
 
   function dataTile(rx, rz) {
-    var key = state.world + '/' + state.dim + '/' + rx + '.' + rz;
+    var key = state.world + '/' + state.dim + '/data/' + rx + '.' + rz;
     var t = tiles[key] || (tiles[key] = { full: null, quarter: null });
     if (t.data === undefined) {
       t.data = null;
@@ -49,8 +50,18 @@
         if (mouse) readout(mouse.x, mouse.y);
       };
       img.src = base() + 'r.' + rx + '.' + rz + '.d.png';
-      getJSON(base() + 'r.' + rx + '.' + rz + '.json').then(function (n) { t.names = n; if (mouse) readout(mouse.x, mouse.y); })
-        .catch(function () { t.names = []; });
+      getJSON(base() + 'r.' + rx + '.' + rz + '.json').then(function (j) {
+        if (Array.isArray(j)) { t.names = j; t.biomes = null; }            // older renders: block names only
+        else {
+          t.names = j.blocks || []; t.biomes = j.biomes || null;
+          if (j.biome_grid) {
+            var raw = atob(j.biome_grid), g = new Uint8Array(raw.length);
+            for (var i = 0; i < raw.length; i++) g[i] = raw.charCodeAt(i);
+            t.grid = g;                                                    // 128 x 128, one byte per 4 x 4 blocks
+          }
+        }
+        if (mouse) readout(mouse.x, mouse.y);
+      }).catch(function () { t.names = []; });
     }
     return t;
   }
@@ -143,7 +154,8 @@
     var r = t.data[i], g = t.data[i + 1], b = t.data[i + 2];
     var v = ((r & 1) << 8) | g;
     if (v === 0) return b === 255 && r === 0 ? { empty: true } : { none: true };
-    return { y: v + state.meta.min_y - 1, depth: r >> 1, block: (t.names && t.names[b]) || '…' };
+    var biome = t.grid && t.biomes ? t.biomes[t.grid[(lz >> 2) * 128 + (lx >> 2)]] : null;
+    return { y: v + state.meta.min_y - 1, depth: r >> 1, block: (t.names && t.names[b]) || '…', biome: biome };
   }
 
   function readout(px, py) {
@@ -160,12 +172,15 @@
     } else {
       var water = d.depth > 0 ? (/water|seagrass|kelp|bubble/.test(d.block) ? ' · ' : ' · under water, ') + d.depth + ' deep' : '';
       el.innerHTML = '<span class="k">X</span> <b>' + x + '</b>  <span class="k">Y</span> <b>' + d.y + '</b>  <span class="k">Z</span> <b>' + z + '</b>' +
-        '<br><span class="k">' + d.block.replace(/_/g, ' ') + water + '</span>';
+        '<br><span class="k">' + d.block.replace(/_/g, ' ') + water + '</span>' +
+        (d.biome && d.biome !== 'unknown' ? '<br><span class="k">biome</span> ' + nice(d.biome) : '');
       el.dataset.tp = '/tp @s ' + x + ' ' + (d.y + 1) + ' ' + z;
       return;
     }
     el.dataset.tp = '';
   }
+
+  function nice(id) { return id.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
 
   // ---------------------------------------------------------------- interaction
   var drag = null, moved = false;
@@ -209,6 +224,13 @@
   $('zout').onclick = function () { zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / 1.5); };
   $('home').onclick = function () { goSpawn(); };
   $('grid').onchange = function () { state.grid = this.checked; draw(); };
+  $('style').value = state.style;
+  $('style').onchange = function () {
+    state.style = this.value;
+    try { localStorage.setItem('mcmap-style', state.style); } catch (e) { /* private mode */ }
+    if (state.meta) legend();
+    draw();
+  };
 
   function toast(msg) {
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -262,10 +284,14 @@
 
   function legend() {
     var m = state.meta;
-    $('legend').innerHTML = 'Elevation (sea level ' + m.sea + ')' +
-      '<div class="bar" style="background:linear-gradient(90deg,#3c5a3c,#588c52 22%,#78a55a 32%,#afb96e 45%,#c4aa6e 55%,#a5825f 66%,#8c827d 78%,#cdcdd2 90%,#fafafc)"></div>' +
-      '<div class="ends"><span>low</span><span>' + m.sea + '</span><span>high</span></div>' +
-      'Contours every ' + m.contours[0] + ' blocks (darker every ' + m.contours[1] + '). Blue = water, darker = deeper.' +
+    var terrainStyle = state.style !== 'elevation' && (m.styles || []).indexOf('terrain') >= 0;
+    $('legend').innerHTML = (terrainStyle
+      ? 'Terrain: block colours from the game\'s textures, grass, leaves and water tinted by biome. ' +
+        'Lighter edge = higher than the block to the north. Faint contours every 16 blocks.'
+      : 'Elevation (sea level ' + m.sea + ')' +
+        '<div class="bar" style="background:linear-gradient(90deg,#3c5a3c,#588c52 22%,#78a55a 32%,#afb96e 45%,#c4aa6e 55%,#a5825f 66%,#8c827d 78%,#cdcdd2 90%,#fafafc)"></div>' +
+        '<div class="ends"><span>low</span><span>' + m.sea + '</span><span>high</span></div>' +
+        'Contours every ' + m.contours[0] + ' blocks (darker every ' + m.contours[1] + '). Blue = water, darker = deeper.') +
       '<br>Click a spot to copy a /tp command. Rendered ' + m.rendered + '.';
     var w = (index.worlds.filter(function (x) { return x.name === state.world; })[0] || {});
     $('info').textContent = (w.version ? 'Minecraft ' + w.version + ' · ' : '') + m.regions.length + ' regions';

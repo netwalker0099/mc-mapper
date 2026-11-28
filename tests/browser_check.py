@@ -18,10 +18,11 @@ SHOTS = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "out" / "shots
 SHOTS.mkdir(parents=True, exist_ok=True)
 
 # ground truth for a few blocks of the kids world (region 0,0), straight from the .mca
-blocks = render.BlockIds()
-sy, fy, bid, ok, _gen = render.render_region(ROOT / "testdata/minecraft-kids/data/world/dimensions/minecraft/overworld/region/r.0.0.mca", -64, 384, blocks)
+R = render.render_region(ROOT / "testdata/minecraft-kids/data/world/dimensions/minecraft/overworld/region/r.0.0.mca", -64, 384)
+wet, depth = render._water(R)
 probes = [(100, 100), (300, 50), (20, 400), (450, 450)]
-truth = {p: (int(sy[p[1], p[0]]), blocks.names[bid[p[1], p[0]]].replace("_", " "), int(max(0, sy[p[1], p[0]] - fy[p[1], p[0]]))) for p in probes}
+truth = {(x, z): (int(R["top"][z, x]), R["blocks"].names[R["bid"][z, x]].replace("_", " "), int(depth[z, x]),
+                  R["biomes"].names[R["bio"][z, x]].replace("_", " ")) for x, z in probes}
 
 errors, fails = [], 0
 with sync_playwright() as p:
@@ -35,13 +36,13 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1500)
     box = pg.locator("#map").bounding_box()
     cxp, czp = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    for (x, z), (y, name, depth) in truth.items():
+    for (x, z), (y, name, depth, biome) in truth.items():
         pg.mouse.move(cxp + (x - 256) + 0.5, czp + (z - 256) + 0.5)
         pg.wait_for_timeout(400)
         txt = pg.inner_text("#readout")
-        good = f"X {x}" in txt and f"Y {y}" in txt and f"Z {z}" in txt and name in txt and (depth == 0 or f"{depth} deep" in txt)
+        good = f"X {x}" in txt and f"Y {y}" in txt and f"Z {z}" in txt and name in txt and (depth == 0 or f"{depth} deep" in txt) and biome in txt.lower()
         fails += not good
-        print(("PASS " if good else "FAIL ") + f"({x},{z}) expected Y {y} {name}{' water ' + str(depth) if depth else ''} | got {txt!r}")
+        print(("PASS " if good else "FAIL ") + f"({x},{z}) expected Y {y} {name}{' water ' + str(depth) if depth else ''} in {biome} | got {txt!r}")
     pg.screenshot(path=str(SHOTS / "kids-1x.png"))
     # click copies /tp (clipboard may be denied headless: check the readout's data instead)
     tp = pg.eval_on_selector("#readout", "e => e.dataset.tp")
