@@ -225,15 +225,17 @@
 
   function pct(a, p) { return a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p)))]; }
 
-  function fit() {               // show the main explored area (2nd-98th percentile: far-flung trips don't count)
+  function fit() {               // show the main explored area around spawn (far-flung trips don't count)
     var r = state.meta.regions;
     if (!r.length) return goSpawn();
+    var sp = state.meta.spawn, NEAR = 64;           // regions = 32,768 blocks
     var xs = r.map(function (q) { return q[0]; }).sort(function (a, b) { return a - b; });
     var zs = r.map(function (q) { return q[1]; }).sort(function (a, b) { return a - b; });
-    var x0 = pct(xs, 0.02), x1 = pct(xs, 0.98) + 1, z0 = pct(zs, 0.02), z1 = pct(zs, 0.98) + 1;
-    var sp = state.meta.spawn;
-    if (sp) { x0 = Math.min(x0, Math.floor(sp[0] / 512)); x1 = Math.max(x1, Math.floor(sp[0] / 512) + 1);
-              z0 = Math.min(z0, Math.floor(sp[2] / 512)); z1 = Math.max(z1, Math.floor(sp[2] / 512) + 1); }
+    var cx = sp ? Math.floor(sp[0] / 512) : pct(xs, 0.5), cz = sp ? Math.floor(sp[2] / 512) : pct(zs, 0.5);
+    var near = r.filter(function (q) { return Math.abs(q[0] - cx) <= NEAR && Math.abs(q[1] - cz) <= NEAR; });
+    if (!near.length) near = r;
+    var x0 = cx, x1 = cx + 1, z0 = cz, z1 = cz + 1;
+    near.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0] + 1); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1] + 1); });
     state.cx = (x0 + x1) * 256; state.cz = (z0 + z1) * 256;
     var s = Math.min(canvas.clientWidth / ((x1 - x0) * 512), canvas.clientHeight / ((z1 - z0) * 512)) * 0.95;
     state.scale = Math.min(2, Math.max(1 / 16, s));

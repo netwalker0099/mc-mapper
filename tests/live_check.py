@@ -25,6 +25,11 @@ with sync_playwright() as p:
     pg.on("response", lambda r: errors.append(f"HTTP {r.status}: {r.url}") if r.status >= 400 else None)
     pg.goto("https://gameadmin.weareninjas.org/")
     results.append(("panel links to maps", pg.locator('a[href="/maps/"]').count() > 0))
+    pg.wait_for_timeout(1000)
+    panel_errors = len(errors)          # the panel page itself (e.g. its missing favicon) is not the maps tab
+    if panel_errors:
+        print("note, panel page (not maps):", "; ".join(errors))
+        errors.clear()
     pg.goto("https://gameadmin.weareninjas.org/maps")          # redirect to /maps/
     pg.wait_for_timeout(2500)
     results.append(("back link to the panel", pg.locator('a[href="/"]').count() > 0))
