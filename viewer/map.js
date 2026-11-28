@@ -334,6 +334,9 @@
     } else loadDim(false);
   }).catch(function (e) { $('info').textContent = 'No maps rendered yet (' + e.message + ')'; });
 
+  // after a refresh: drop cached tiles and reload the current dimension, keeping the view
+  window.mcmap = { reload: function () { tiles = {}; if (state.world && state.dim) loadDim(true); } };
+
   window.addEventListener('resize', resize);
   resize();
 })();

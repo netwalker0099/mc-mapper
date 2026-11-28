@@ -27,3 +27,18 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crossh
   padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; font-size: .9rem; }
 #toast.show { opacity: 1; }
 @media (max-width: 640px) { #readout { min-width: 0; right: 12px; } #legend { display: none; } }
+
+button.secondary { background: transparent; }
+#refreshctl { display: inline-flex; gap: 6px; }
+#refreshctl[hidden] { display: none; }
+#progress { left: 50%; top: 12px; transform: translateX(-50%); width: min(520px, calc(100% - 24px)); font-size: 13px; }
+#progress .ptop, #progress .pbottom { display: flex; justify-content: space-between; gap: 12px; }
+#progress .pbottom { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.pbar { height: 10px; background: #0b0f15; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; margin-top: 6px; }
+#pfill { height: 100%; width: 0; background: linear-gradient(90deg, #3fb950, #e3a84a); transition: width .4s; }
+#progress.failed #pfill { background: #f85149; }
+#history { left: 12px; bottom: 12px; max-height: 60%; overflow: auto; font-size: 12px; min-width: 300px; }
+#history table { border-collapse: collapse; width: 100%; }
+#history th, #history td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+#history th { color: var(--muted); font-weight: 600; }
+#history .sum { color: var(--muted); margin: 0 0 6px; }

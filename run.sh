@@ -1,33 +1,51 @@
 #!/bin/sh
 # Render schedule for the mcmap container.
 #   RUN_AT=03:15     (default) render once a night at that local time (TZ of the container)
-#   RUN_AT=interval  render every INTERVAL seconds instead (old behaviour)
-# On start it renders straight away only if the maps are missing or older than 26 hours, so a
-# redeploy doesn't trigger a run in the middle of the day. Only changed region files are drawn.
-# Manual run:  docker compose exec mcmap sh -c 'python -m mcmap /out $WORLDS'   (add --force to redraw all)
+#   RUN_AT=interval  render every INTERVAL seconds instead
+# Manual refresh: write "changed" or "all" to /out/refresh.request (gameadmin's Refresh button
+# does this through the Docker API); the loop picks it up within 10 seconds. Runs never overlap:
+# everything goes through this one loop. On start it renders at once only if the maps are missing
+# or older than 26 hours. Progress: /out/status.json; past runs: /out/history.json.
 RUN_AT="${RUN_AT:-03:15}"
 INTERVAL="${INTERVAL:-1800}"
+REQ=/out/refresh.request
 
-render() {
-    echo "$(date '+%F %T') render start"
+render() {   # $1 = trigger, $2 = "all" to redraw everything
+    force=""
+    [ "$2" = "all" ] && force="--force"
+    echo "$(date '+%F %T') render start ($1${force:+, everything})"
     # shellcheck disable=SC2086
-    nice -n 15 python -m mcmap /out $WORLDS || echo "$(date '+%F %T') render failed"
+    nice -n 15 python -m mcmap /out $WORLDS --trigger="$1" $force || echo "$(date '+%F %T') render failed"
     echo "$(date '+%F %T') render done"
 }
 
-if [ ! -f /out/index.json ] || [ -n "$(find /out/index.json -mmin +1560 2>/dev/null)" ]; then
-    render
-fi
-while true; do
+next_run() {
+    now=$(date +%s)
     if [ "$RUN_AT" = "interval" ]; then
-        echo "next render in ${INTERVAL}s"
-        sleep "$INTERVAL"
+        echo $((now + INTERVAL))
     else
-        now=$(date +%s)
-        next=$(date -d "today $RUN_AT" +%s)
-        [ "$next" -le "$now" ] && next=$(date -d "tomorrow $RUN_AT" +%s)
-        echo "next render $(date -d "@$next" '+%F %T %Z')"
-        sleep $((next - now))
+        n=$(date -d "today $RUN_AT" +%s)
+        [ "$n" -le "$now" ] && n=$(date -d "tomorrow $RUN_AT" +%s)
+        echo "$n"
     fi
-    render
+}
+
+rm -f "$REQ"
+if [ ! -f /out/index.json ] || [ -n "$(find /out/index.json -mmin +1560 2>/dev/null)" ]; then
+    render startup
+fi
+next=$(next_run)
+echo "next render $(date -d "@$next" '+%F %T %Z')"
+while true; do
+    if [ -f "$REQ" ]; then
+        mode=$(head -c 16 "$REQ" | tr -cd 'a-z')
+        rm -f "$REQ"
+        render manual "$mode"
+        echo "next render $(date -d "@$next" '+%F %T %Z')"
+    elif [ "$(date +%s)" -ge "$next" ]; then
+        render "$([ "$RUN_AT" = interval ] && echo scheduled || echo nightly)"
+        next=$(next_run)
+        echo "next render $(date -d "@$next" '+%F %T %Z')"
+    fi
+    sleep 10
 done

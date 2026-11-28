@@ -52,9 +52,20 @@ first time and seconds afterwards.
 ```sh
 pip install numpy pillow
 python -m mcmap out public=path/to/world        # render
-python devserver.py                              # http://127.0.0.1:8766/ (viewer + out/ as data/)
+python devserver.py 8766 public=path/to/world   # http://127.0.0.1:8766/ (viewer + out/ as data/, Refresh works)
 pip install playwright && python tests/browser_check.py   # drives Edge: readout vs. region data
+python tests/refresh_check.py http://127.0.0.1:8766/      # Redraw all, progress bar, history
 ```
+
+## Refresh, progress and history
+
+Each run writes `out/status.json` (state, regions done / total, current region, elapsed, ETA;
+updated every 2 s) and appends to `out/history.json` (last 60 runs: trigger nightly / manual /
+startup, forced or not, seconds per world and dimension). The viewer shows a progress bar
+while a run is going, a History panel (typical refresh time, last full redraw) and, when the
+host sets `data-url` on `#refreshctl`, **Refresh** (changed regions) and **Redraw all** buttons.
+gameadmin's `POST /api/maps/refresh {"mode": "changed"|"all"}` writes `/out/refresh.request`
+in the container; `run.sh` checks for it every 10 s, so runs never overlap.
 
 ## Deploy (docker-personal)
 

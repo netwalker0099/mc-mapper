@@ -348,17 +348,12 @@ def _render_one(args):
     return f.name, rx, rz, True
 
 
-def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn=None, force=False, log=print, workers=None):
-    """Render changed regions in parallel (WORKERS env, default up to 4)."""
-    import concurrent.futures
-    import os
+def plan_dimension(region_dir, out_dir, force=False):
+    """What a render would do: (region files to draw, regions already drawn, stamps, cache)."""
     region_dir, out_dir = pathlib.Path(region_dir), pathlib.Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
     cache_f = out_dir / "cache.json"
     cache = json.loads(cache_f.read_text()) if cache_f.exists() and not force else {}
-    meta_f = out_dir / "meta.json"
-    nether = "nether" in label.lower()
-    regions, todo, stamps, t0 = [], [], {}, time.time()
+    regions, todo, stamps = [], [], {}
     for f in sorted(region_dir.glob("r.*.*.mca")):
         st = f.stat()
         if st.st_size < 8192:
@@ -371,6 +366,21 @@ def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn
                 regions.append([rx, rz])
         else:
             todo.append(f)
+    return todo, regions, stamps, cache
+
+
+def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn=None, force=False, log=print,
+                     workers=None, progress=None):
+    """Render changed regions in parallel (WORKERS env, default up to 4). progress() is called
+    after each region. Returns (meta, regions drawn this run, seconds)."""
+    import concurrent.futures
+    import os
+    region_dir, out_dir = pathlib.Path(region_dir), pathlib.Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache_f, meta_f = out_dir / "cache.json", out_dir / "meta.json"
+    nether = "nether" in label.lower()
+    t0 = time.time()
+    todo, regions, stamps, cache = plan_dimension(region_dir, out_dir, force)
     if not workers:                 # a Docker CPU quota does not show in the CPU count: set WORKERS there
         workers = int(os.environ.get("WORKERS", 0)) or min(4, os.cpu_count() or 1)
     workers = max(1, min(workers, len(todo) or 1, 61))
@@ -381,11 +391,14 @@ def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn
             if drawn:
                 regions.append([rx, rz])
             done += 1
+            if progress:
+                progress()
             if done % 10 == 0:          # keep progress if the run is interrupted
                 cache_f.write_text(json.dumps(cache))
+    seconds = time.time() - t0
     meta = {"label": label, "min_y": min_y, "height": height, "sea": sea_level(min_y, nether), "regions": sorted(regions),
             "spawn": spawn, "rendered": time.strftime("%Y-%m-%d %H:%M"), "contours": [8, 32], "styles": ["terrain", "elevation"]}
     meta_f.write_text(json.dumps(meta, separators=(",", ":")))
     cache_f.write_text(json.dumps(cache))
-    log(f"{label}: {len(regions)} regions, {done} re-rendered in {time.time() - t0:.1f}s with {workers} workers", flush=True)
-    return meta
+    log(f"{label}: {len(regions)} regions, {done} re-rendered in {seconds:.1f}s with {workers} workers", flush=True)
+    return meta, done, seconds
