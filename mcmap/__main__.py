@@ -60,9 +60,15 @@ def main(argv):
                              spawn=info.get("spawn") if key == "overworld" else None, force=force)
             dims.append({"key": key, "label": label})
         by_name[name] = {"name": name, "version": info.get("version"), "dims": dims}
+        write_index(out, by_name)       # after each world, so finished worlds show while others render
+
+
+def write_index(out, by_name):
     index = {"worlds": sorted(by_name.values(), key=lambda w: w["name"]), "updated": time.strftime("%Y-%m-%d %H:%M")}
     out.mkdir(parents=True, exist_ok=True)
-    index_f.write_text(json.dumps(index, indent=1))
+    tmp = out / "index.json.tmp"
+    tmp.write_text(json.dumps(index, indent=1))
+    tmp.replace(out / "index.json")
 
 
 if __name__ == "__main__":

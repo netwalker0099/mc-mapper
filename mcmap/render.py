@@ -284,6 +284,8 @@ def render_dimension(region_dir, out_dir, *, label, min_y=-64, height=384, spawn
         cache[key] = stamp
         regions.append([rx, rz])
         done += 1
+        if done % 10 == 0:              # keep progress if the run is interrupted
+            cache_f.write_text(json.dumps(cache))
     meta = {"label": label, "min_y": min_y, "height": height, "sea": 32 if nether else SEA if min_y < 0 else 50, "regions": regions,
             "spawn": spawn, "rendered": time.strftime("%Y-%m-%d %H:%M"),
             "contours": [8, 32]}
