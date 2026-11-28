@@ -54,8 +54,15 @@ with sync_playwright() as p:
                         break
                 if seen:
                     break
-            results.append((f"{w} / {d}: readout {seen or pg.inner_text('#readout')!r} · {pg.inner_text('#info')}", bool(seen)))
+            good = bool(seen) and (d != "overworld" or "biome" in seen or "void" in seen)
+            results.append((f"{w} / {d}: readout {seen or pg.inner_text('#readout')!r} · {pg.inner_text('#info')}", good))
             pg.screenshot(path=str(SHOTS / f"{w}-{d}.png"))
+            if d == "overworld":            # the elevation style too
+                pg.select_option("#style", "elevation")
+                pg.wait_for_timeout(2000)
+                pg.screenshot(path=str(SHOTS / f"{w}-{d}-elevation.png"))
+                pg.select_option("#style", "terrain")
+                pg.wait_for_timeout(800)
     b.close()
 for label, ok in results:
     print(("PASS " if ok else "FAIL ") + label)
