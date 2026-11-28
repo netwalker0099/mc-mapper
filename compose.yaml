@@ -1,0 +1,20 @@
+# mc-mapper on docker-personal (/data/stacks/mcmap): renders the Minecraft worlds into
+# topographic map tiles in ./out every 30 minutes (changed regions only). The worlds are mounted
+# read-only; gameadmin serves ./viewer and ./out at https://gameadmin.weareninjas.org/maps/.
+services:
+  mcmap:
+    build: .
+    image: homelab/mcmap:latest
+    container_name: mcmap
+    restart: unless-stopped
+    environment:
+      TZ: America/Chicago
+      INTERVAL: "1800"
+      WORLDS: "public=/worlds/public kids=/worlds/kids creative=/worlds/creative"
+    cpus: 2
+    mem_limit: 2g
+    volumes:
+      - ./out:/out
+      - /data/stacks/minecraft-public/data/world:/worlds/public:ro
+      - /data/stacks/minecraft-kids/data/world:/worlds/kids:ro
+      - /data/stacks/minecraft-creative/data/world:/worlds/creative:ro

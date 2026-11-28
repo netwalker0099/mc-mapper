@@ -1,0 +1,4 @@
+out/
+testdata/
+__pycache__/
+*.pyc

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minecraft maps</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="map.css">
+</head>
+<body>
+<header>
+  <h1>Minecraft <span>maps</span></h1>
+  <!--NAV-->
+  <label>World <select id="world"></select></label>
+  <label>Dimension <select id="dim"></select></label>
+  <label class="check"><input type="checkbox" id="grid"> Grid</label>
+  <span class="meta" id="info"></span>
+</header>
+<main id="stage">
+  <canvas id="map"></canvas>
+  <div id="readout" class="panel">Move the mouse over the map</div>
+  <div id="legend" class="panel"></div>
+  <div id="zoomctl" class="panel"><button id="zin" type="button" title="Zoom in">+</button><button id="zout" type="button" title="Zoom out">−</button><button id="home" type="button" title="Back to spawn">⌂</button></div>
+  <div id="toast"></div>
+</main>
+<script src="map.js"></script>
+</body>
+</html>

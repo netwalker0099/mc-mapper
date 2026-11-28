@@ -1,0 +1,294 @@
+// Minecraft topographic map viewer: pan/zoom over region tiles, x/y/z under the mouse.
+// Data layout (from mcmap): DATA/index.json; DATA/<world>/<dim>/meta.json and per region
+// r.X.Z.png (1 px/block), r.X.Z.q.png (1/4), r.X.Z.d.png (data), r.X.Z.json (block names).
+// No libraries, no network beyond DATA (works under a strict Content-Security-Policy).
+(function () {
+  'use strict';
+  var DATA = (document.body.getAttribute('data-base') || 'data/').replace(/\/?$/, '/');
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('map'), ctx = canvas.getContext('2d');
+  var state = { world: null, dim: null, meta: null, cx: 0, cz: 0, scale: 1, grid: false };
+  var tiles = {};      // key -> {img, quarter, data:Uint8ClampedArray|null, names:[]|null}
+  var index = null, mouse = null, dpr = 1, raf = 0;
+
+  // ---------------------------------------------------------------- loading
+  function getJSON(url) {
+    return fetch(url, { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error(url + ': ' + r.status);
+      return r.json();
+    });
+  }
+
+  function base() { return DATA + encodeURIComponent(state.world) + '/' + state.dim + '/'; }
+
+  function tile(rx, rz, quarter) {
+    var key = state.world + '/' + state.dim + '/' + rx + '.' + rz;
+    var t = tiles[key];
+    if (!t) { t = tiles[key] = { full: null, quarter: null }; }
+    var want = quarter ? 'quarter' : 'full';
+    if (!t[want]) {
+      var img = new Image();
+      img.onload = draw;
+      img.src = base() + 'r.' + rx + '.' + rz + (quarter ? '.q' : '') + '.png';
+      t[want] = img;
+    }
+    return t;
+  }
+
+  function dataTile(rx, rz) {
+    var key = state.world + '/' + state.dim + '/' + rx + '.' + rz;
+    var t = tiles[key] || (tiles[key] = { full: null, quarter: null });
+    if (t.data === undefined) {
+      t.data = null;
+      var img = new Image();
+      img.onload = function () {
+        var c = document.createElement('canvas'); c.width = 512; c.height = 512;
+        var g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0);
+        t.data = g.getImageData(0, 0, 512, 512).data;
+        if (mouse) readout(mouse.x, mouse.y);
+      };
+      img.src = base() + 'r.' + rx + '.' + rz + '.d.png';
+      getJSON(base() + 'r.' + rx + '.' + rz + '.json').then(function (n) { t.names = n; if (mouse) readout(mouse.x, mouse.y); })
+        .catch(function () { t.names = []; });
+    }
+    return t;
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(canvas.clientWidth * dpr);
+    canvas.height = Math.round(canvas.clientHeight * dpr);
+    draw();
+  }
+
+  function toWorld(px, py) {      // CSS pixels -> block coordinates
+    return { x: state.cx + (px - canvas.clientWidth / 2) / state.scale, z: state.cz + (py - canvas.clientHeight / 2) / state.scale };
+  }
+
+  function draw() {
+    if (raf) return;
+    raf = requestAnimationFrame(function () { raf = 0; paint(); });
+  }
+
+  function paint() {
+    var w = canvas.clientWidth, h = canvas.clientHeight, s = state.scale;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0b0f15'; ctx.fillRect(0, 0, w, h);
+    if (!state.meta) return;
+    ctx.imageSmoothingEnabled = s < 1;
+    var tl = toWorld(0, 0), br = toWorld(w, h);
+    var quarter = s < 0.6;
+    var have = {};
+    state.meta.regions.forEach(function (r) { have[r[0] + '.' + r[1]] = true; });
+    for (var rz = Math.floor(tl.z / 512); rz <= Math.floor(br.z / 512); rz++) {
+      for (var rx = Math.floor(tl.x / 512); rx <= Math.floor(br.x / 512); rx++) {
+        if (!have[rx + '.' + rz]) continue;
+        var t = tile(rx, rz, quarter), img = quarter ? t.quarter : t.full;
+        if (!img.complete || !img.naturalWidth) {
+          img = (quarter ? t.full : t.quarter);          // the other size, if already loaded
+          if (!img || !img.complete || !img.naturalWidth) continue;
+        }
+        var sx = (rx * 512 - state.cx) * s + w / 2, sy = (rz * 512 - state.cz) * s + h / 2;
+        ctx.drawImage(img, sx, sy, 512 * s, 512 * s);
+      }
+    }
+    if (state.grid) drawGrid(w, h, tl, br, s);
+    var sp = state.meta.spawn;
+    if (sp) marker(sp[0] + 0.5, sp[2] + 0.5, '#ff5a5f', 'spawn');
+    if (mouse && s >= 4) {        // outline the block under the mouse when zoomed in
+      var b = toWorld(mouse.x, mouse.y), bx = Math.floor(b.x), bz = Math.floor(b.z);
+      ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 1.5;
+      ctx.strokeRect((bx - state.cx) * s + w / 2, (bz - state.cz) * s + h / 2, s, s);
+    }
+  }
+
+  function drawGrid(w, h, tl, br, s) {
+    var step = s >= 2 ? 16 : 512;                       // chunks when zoomed in, regions otherwise
+    ctx.lineWidth = 1;
+    for (var pass = 0; pass < 2; pass++) {
+      var st = pass === 0 ? step : 512;
+      if (pass === 1 && step === 512) break;
+      ctx.strokeStyle = pass === 0 && step === 16 ? '#ffffff22' : '#ffffff55';
+      ctx.beginPath();
+      for (var x = Math.floor(tl.x / st) * st; x <= br.x; x += st) {
+        var px = Math.round((x - state.cx) * s + w / 2) + 0.5; ctx.moveTo(px, 0); ctx.lineTo(px, h);
+      }
+      for (var z = Math.floor(tl.z / st) * st; z <= br.z; z += st) {
+        var py = Math.round((z - state.cz) * s + h / 2) + 0.5; ctx.moveTo(0, py); ctx.lineTo(w, py);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function marker(x, z, color, label) {
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    var px = (x - state.cx) * state.scale + w / 2, py = (z - state.cz) * state.scale + h / 2;
+    if (px < -20 || py < -20 || px > w + 20 || py > h + 20) return;
+    ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.font = '600 12px system-ui, sans-serif'; ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#000a'; ctx.lineWidth = 3; ctx.strokeText(label, px + 9, py + 4); ctx.fillText(label, px + 9, py + 4);
+  }
+
+  // ---------------------------------------------------------------- mouse-over
+  function lookup(x, z) {
+    var rx = Math.floor(x / 512), rz = Math.floor(z / 512);
+    var have = state.meta.regions.some(function (r) { return r[0] === rx && r[1] === rz; });
+    if (!have) return null;
+    var t = dataTile(rx, rz);
+    if (!t.data) return { loading: true };
+    var lx = x - rx * 512, lz = z - rz * 512, i = (lz * 512 + lx) * 4;
+    var r = t.data[i], g = t.data[i + 1], b = t.data[i + 2];
+    var v = ((r & 1) << 8) | g;
+    if (v === 0) return { none: true };
+    return { y: v + state.meta.min_y - 1, depth: r >> 1, block: (t.names && t.names[b]) || '…' };
+  }
+
+  function readout(px, py) {
+    if (!state.meta) return;
+    var p = toWorld(px, py), x = Math.floor(p.x), z = Math.floor(p.z);
+    var d = lookup(x, z), el = $('readout');
+    var line1 = '<span class="k">X</span> <b>' + x + '</b>  <span class="k">Z</span> <b>' + z + '</b>';
+    if (!d || d.none) {
+      el.innerHTML = line1 + '<br><span class="k">not generated yet</span>';
+    } else if (d.loading) {
+      el.innerHTML = line1 + '<br><span class="k">loading…</span>';
+    } else {
+      var water = d.depth > 0 ? (/water|seagrass|kelp|bubble/.test(d.block) ? ' · ' : ' · under water, ') + d.depth + ' deep' : '';
+      el.innerHTML = '<span class="k">X</span> <b>' + x + '</b>  <span class="k">Y</span> <b>' + d.y + '</b>  <span class="k">Z</span> <b>' + z + '</b>' +
+        '<br><span class="k">' + d.block.replace(/_/g, ' ') + water + '</span>';
+      el.dataset.tp = '/tp @s ' + x + ' ' + (d.y + 1) + ' ' + z;
+      return;
+    }
+    el.dataset.tp = '';
+  }
+
+  // ---------------------------------------------------------------- interaction
+  var drag = null, moved = false;
+  canvas.addEventListener('pointerdown', function (e) {
+    canvas.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, cx: state.cx, cz: state.cz }; moved = false;
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    var r = canvas.getBoundingClientRect();
+    mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (drag) {
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      state.cx = drag.cx - dx / state.scale; state.cz = drag.cz - dy / state.scale;
+      saveHash();
+    }
+    readout(mouse.x, mouse.y); draw();
+  });
+  canvas.addEventListener('pointerup', function () {
+    if (drag && !moved) {          // a click (not a drag) copies a /tp command
+      var tp = $('readout').dataset.tp;
+      if (tp && navigator.clipboard) navigator.clipboard.writeText(tp).then(function () { toast('Copied: ' + tp); });
+    }
+    drag = null;
+  });
+  canvas.addEventListener('pointerleave', function () { mouse = null; draw(); });
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var r = canvas.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.25 : 0.8);
+  }, { passive: false });
+
+  function zoomAt(px, py, f) {
+    var before = toWorld(px, py);
+    state.scale = Math.min(32, Math.max(1 / 16, state.scale * f));
+    var after = toWorld(px, py);
+    state.cx += before.x - after.x; state.cz += before.z - after.z;
+    saveHash(); draw();
+  }
+  $('zin').onclick = function () { zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.5); };
+  $('zout').onclick = function () { zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / 1.5); };
+  $('home').onclick = function () { goSpawn(); };
+  $('grid').onchange = function () { state.grid = this.checked; draw(); };
+
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('show'); }, 1600);
+  }
+
+  // ---------------------------------------------------------------- worlds, URL state
+  function saveHash() {
+    clearTimeout(saveHash.h);
+    saveHash.h = setTimeout(function () {
+      history.replaceState(null, '', '#' + [state.world, state.dim, Math.round(state.cx), Math.round(state.cz), +state.scale.toFixed(3)].join('/'));
+    }, 200);
+  }
+
+  function fit() {               // show the whole explored area of the dimension
+    var r = state.meta.regions;
+    if (!r.length) return goSpawn();
+    var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    r.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0] + 1); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1] + 1); });
+    state.cx = (x0 + x1) * 256; state.cz = (z0 + z1) * 256;
+    var s = Math.min(canvas.clientWidth / ((x1 - x0) * 512), canvas.clientHeight / ((z1 - z0) * 512)) * 0.95;
+    state.scale = Math.min(2, Math.max(1 / 16, s));
+    saveHash(); draw();
+  }
+
+  function goSpawn() {
+    var sp = state.meta && state.meta.spawn;
+    if (sp) { state.cx = sp[0]; state.cz = sp[2]; }
+    else if (state.meta && state.meta.regions.length) {
+      var r = state.meta.regions[0]; state.cx = r[0] * 512 + 256; state.cz = r[1] * 512 + 256;
+    }
+    saveHash(); draw();
+  }
+
+  function legend() {
+    var m = state.meta;
+    $('legend').innerHTML = 'Elevation (sea level ' + m.sea + ')' +
+      '<div class="bar" style="background:linear-gradient(90deg,#3c5a3c,#588c52 22%,#78a55a 32%,#afb96e 45%,#c4aa6e 55%,#a5825f 66%,#8c827d 78%,#cdcdd2 90%,#fafafc)"></div>' +
+      '<div class="ends"><span>low</span><span>' + m.sea + '</span><span>high</span></div>' +
+      'Contours every ' + m.contours[0] + ' blocks (darker every ' + m.contours[1] + '). Blue = water, darker = deeper.' +
+      '<br>Click a spot to copy a /tp command. Rendered ' + m.rendered + '.';
+    var w = (index.worlds.filter(function (x) { return x.name === state.world; })[0] || {});
+    $('info').textContent = (w.version ? 'Minecraft ' + w.version + ' · ' : '') + m.regions.length + ' regions';
+  }
+
+  function loadDim(keepView) {
+    getJSON(base() + 'meta.json').then(function (m) {
+      state.meta = m; legend();
+      if (!keepView) fit(); else draw();
+      if (mouse) readout(mouse.x, mouse.y);
+    }).catch(function (e) { $('info').textContent = 'No map data: ' + e.message; state.meta = null; draw(); });
+  }
+
+  function fillDims(sel) {
+    var w = index.worlds.filter(function (x) { return x.name === state.world; })[0];
+    $('dim').innerHTML = '';
+    (w ? w.dims : []).forEach(function (d) {
+      var o = document.createElement('option'); o.value = d.key; o.textContent = d.label; $('dim').appendChild(o);
+    });
+    state.dim = sel && w && w.dims.some(function (d) { return d.key === sel; }) ? sel : ($('dim').value || 'overworld');
+    $('dim').value = state.dim;
+  }
+
+  $('world').onchange = function () { state.world = this.value; fillDims(); loadDim(false); };
+  $('dim').onchange = function () { state.dim = this.value; loadDim(false); };
+
+  getJSON(DATA + 'index.json').then(function (ix) {
+    index = ix;
+    ix.worlds.forEach(function (w) {
+      var o = document.createElement('option'); o.value = w.name; o.textContent = w.name; $('world').appendChild(o);
+    });
+    var h = decodeURIComponent(location.hash.slice(1)).split('/');
+    var known = ix.worlds.some(function (w) { return w.name === h[0]; });
+    state.world = known ? h[0] : (ix.worlds[0] || {}).name;
+    $('world').value = state.world;
+    fillDims(known ? h[1] : null);
+    if (known && h.length >= 5) {
+      state.cx = +h[2] || 0; state.cz = +h[3] || 0; state.scale = Math.min(32, Math.max(1 / 16, +h[4] || 1));
+      loadDim(true);
+    } else loadDim(false);
+  }).catch(function (e) { $('info').textContent = 'No maps rendered yet (' + e.message + ')'; });
+
+  window.addEventListener('resize', resize);
+  resize();
+})();
