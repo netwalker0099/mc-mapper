@@ -142,7 +142,7 @@
     var lx = x - rx * 512, lz = z - rz * 512, i = (lz * 512 + lx) * 4;
     var r = t.data[i], g = t.data[i + 1], b = t.data[i + 2];
     var v = ((r & 1) << 8) | g;
-    if (v === 0) return { none: true };
+    if (v === 0) return b === 255 && r === 0 ? { empty: true } : { none: true };
     return { y: v + state.meta.min_y - 1, depth: r >> 1, block: (t.names && t.names[b]) || '…' };
   }
 
@@ -151,7 +151,9 @@
     var p = toWorld(px, py), x = Math.floor(p.x), z = Math.floor(p.z);
     var d = lookup(x, z), el = $('readout');
     var line1 = '<span class="k">X</span> <b>' + x + '</b>  <span class="k">Z</span> <b>' + z + '</b>';
-    if (!d || d.none) {
+    if (d && d.empty) {
+      el.innerHTML = line1 + '<br><span class="k">' + (state.dim === 'the_nether' ? 'no floor (open to the lava below)' : 'void') + '</span>';
+    } else if (!d || d.none) {
       el.innerHTML = line1 + '<br><span class="k">not generated yet</span>';
     } else if (d.loading) {
       el.innerHTML = line1 + '<br><span class="k">loading…</span>';
@@ -221,11 +223,17 @@
     }, 200);
   }
 
-  function fit() {               // show the whole explored area of the dimension
+  function pct(a, p) { return a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p)))]; }
+
+  function fit() {               // show the main explored area (2nd-98th percentile: far-flung trips don't count)
     var r = state.meta.regions;
     if (!r.length) return goSpawn();
-    var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    r.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0] + 1); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1] + 1); });
+    var xs = r.map(function (q) { return q[0]; }).sort(function (a, b) { return a - b; });
+    var zs = r.map(function (q) { return q[1]; }).sort(function (a, b) { return a - b; });
+    var x0 = pct(xs, 0.02), x1 = pct(xs, 0.98) + 1, z0 = pct(zs, 0.02), z1 = pct(zs, 0.98) + 1;
+    var sp = state.meta.spawn;
+    if (sp) { x0 = Math.min(x0, Math.floor(sp[0] / 512)); x1 = Math.max(x1, Math.floor(sp[0] / 512) + 1);
+              z0 = Math.min(z0, Math.floor(sp[2] / 512)); z1 = Math.max(z1, Math.floor(sp[2] / 512) + 1); }
     state.cx = (x0 + x1) * 256; state.cz = (z0 + z1) * 256;
     var s = Math.min(canvas.clientWidth / ((x1 - x0) * 512), canvas.clientHeight / ((z1 - z0) * 512)) * 0.95;
     state.scale = Math.min(2, Math.max(1 / 16, s));

@@ -19,7 +19,7 @@ SHOTS.mkdir(parents=True, exist_ok=True)
 
 # ground truth for a few blocks of the kids world (region 0,0), straight from the .mca
 blocks = render.BlockIds()
-sy, fy, bid, ok = render.render_region(ROOT / "testdata/minecraft-kids/data/world/dimensions/minecraft/overworld/region/r.0.0.mca", -64, 384, blocks)
+sy, fy, bid, ok, _gen = render.render_region(ROOT / "testdata/minecraft-kids/data/world/dimensions/minecraft/overworld/region/r.0.0.mca", -64, 384, blocks)
 probes = [(100, 100), (300, 50), (20, 400), (450, 450)]
 truth = {p: (int(sy[p[1], p[0]]), blocks.names[bid[p[1], p[0]]].replace("_", " "), int(max(0, sy[p[1], p[0]] - fy[p[1], p[0]]))) for p in probes}
 

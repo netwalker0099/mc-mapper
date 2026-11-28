@@ -187,8 +187,9 @@ def render_region(path, min_y, height, blocks: BlockIds, nether=False):
         z0, x0 = lz * 16, lx * 16
         sy[z0:z0 + 16, x0:x0 + 16], fy[z0:z0 + 16, x0:x0 + 16], bid[z0:z0 + 16, x0:x0 + 16] = cols
         ok[z0:z0 + 16, x0:x0 + 16] = True
-    ok &= sy >= min_y               # empty columns (the End's void, Nether columns with no floor)
-    return sy, fy, bid, ok
+    gen = ok.copy()                 # generated chunks
+    ok &= sy >= min_y               # minus empty columns (the End's void, Nether columns with no floor)
+    return sy, fy, bid, ok, gen
 
 
 def median3(a):
@@ -241,7 +242,7 @@ def colorize(sy, fy, bid, ok, blocks: BlockIds, sea=SEA, nether=False):
     return out
 
 
-def data_tile(sy, fy, bid, ok, min_y):
+def data_tile(sy, fy, bid, ok, min_y, gen=None):
     v = np.clip(sy - min_y + 1, 0, 511)
     depth = np.clip(sy - fy, 0, 127)
     out = np.zeros((512, 512, 4), dtype=np.uint8)
@@ -250,6 +251,8 @@ def data_tile(sy, fy, bid, ok, min_y):
     out[..., 2] = bid
     out[..., 3] = 255
     out[~ok] = (0, 0, 0, 255)          # v = 0 means "no data"
+    if gen is not None:
+        out[gen & ~ok] = (0, 0, 255, 255)  # generated but empty (void / no floor): v = 0, B = 255
     return out
 
 
@@ -259,13 +262,13 @@ def _render_one(args):
     f, out_dir = pathlib.Path(f), pathlib.Path(out_dir)
     rx, rz = region.region_coords(f)
     blocks = BlockIds()            # per region: one byte of block id is plenty for 512 x 512 columns
-    sy, fy, bid, ok = render_region(f, min_y, height, blocks, nether)
-    if not ok.any():
+    sy, fy, bid, ok, gen = render_region(f, min_y, height, blocks, nether)
+    if not gen.any():
         return f.name, rx, rz, False
     img = colorize(sy, fy, bid, ok, blocks, sea=sea_level(min_y, nether), nether=nether)
     Image.fromarray(img, "RGBA").save(out_dir / f"r.{rx}.{rz}.png", optimize=True)
     Image.fromarray(img, "RGBA").resize((128, 128), Image.LANCZOS).save(out_dir / f"r.{rx}.{rz}.q.png", optimize=True)
-    Image.fromarray(data_tile(sy, fy, bid, ok, min_y), "RGBA").save(out_dir / f"r.{rx}.{rz}.d.png", optimize=True)
+    Image.fromarray(data_tile(sy, fy, bid, ok, min_y, gen), "RGBA").save(out_dir / f"r.{rx}.{rz}.d.png", optimize=True)
     (out_dir / f"r.{rx}.{rz}.json").write_text(json.dumps(blocks.names, separators=(",", ":")))
     return f.name, rx, rz, True
 
