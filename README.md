@@ -95,3 +95,10 @@ The viewer uses the homelab's shared design system: `viewer/ui.css` is a byte-id
 gameadmin's `static/ui.css` (Homelab repo, `docs/design.md`); re-copy it when that changes.
 Inside gameadmin the `<!--NAV-->` marker becomes `<script src="/ui.js">`, which adds the panel's
 icon rail; standalone (devserver) the page has no rail.
+
+## Pre-render hook
+
+`PRE_RENDER_HOOK` (compose.yaml) is run by `run.sh` before each scheduled render; its failure never
+stops the render. On docker-personal it snapshots `out/` into the Homelab archive
+(`/data/stacks/archive`, see the Homelab repo `hosts/docker-personal/archive/`), so past maps can be
+browsed from the game admin Archive page.

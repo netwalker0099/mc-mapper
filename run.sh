@@ -43,6 +43,11 @@ while true; do
         render manual "$mode"
         echo "next render $(date -d "@$next" '+%F %T %Z')"
     elif [ "$(date +%s)" -ge "$next" ]; then
+        # optional hook before the scheduled render, e.g. archive the current tiles
+        # (PRE_RENDER_HOOK in compose.yaml; a failing hook never stops the render)
+        if [ -n "${PRE_RENDER_HOOK:-}" ]; then
+            echo "$(date '+%F %T') pre-render hook: $(sh -c "$PRE_RENDER_HOOK" 2>&1 | tail -1)"
+        fi
         render "$([ "$RUN_AT" = interval ] && echo scheduled || echo nightly)"
         next=$(next_run)
         echo "next render $(date -d "@$next" '+%F %T %Z')"

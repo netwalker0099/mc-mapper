@@ -12,10 +12,14 @@ services:
       RUN_AT: "03:15"       # nightly, local time (TZ); "interval" = every INTERVAL seconds
       WORKERS: "2"          # matches cpus: 2
       WORLDS: "public=/worlds/public kids=/worlds/kids creative=/worlds/creative"
+      # before each nightly render, snapshot the tiles into the Homelab archive (archive.py: hard links for
+      # unchanged tiles, retention from the game admin Archive page); remove both lines to turn it off
+      PRE_RENDER_HOOK: "python /archive/archive.py snapshot maps /out --label 'before nightly render'"
     cpus: 2
     mem_limit: 2g
     volumes:
       - ./out:/out
+      - /data/stacks/archive:/archive
       - /data/stacks/minecraft-public/data/world:/worlds/public:ro
       - /data/stacks/minecraft-kids/data/world:/worlds/kids:ro
       - /data/stacks/minecraft-creative/data/world:/worlds/creative:ro
