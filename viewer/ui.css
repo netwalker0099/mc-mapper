@@ -373,3 +373,29 @@ body.site { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction
 [data-role="viewer"] .need-mod, [data-role="viewer"] .need-admin, [data-role="moderator"] .need-admin { display: none !important; }
 .menu a.mi { color: var(--ink); text-decoration: none; }
 .menu .mh { line-height: 1.35; }
+
+/* ------------------------------------------------------------------ permissions per section (gameadmin puts p-<section>-<level>
+   classes on <html>, every level the user has: p-maps-view p-maps-edit …); .req-<section>-<level> shows only with that level */
+html:not(.p-servers-view) .req-servers-view { display: none !important; }
+html:not(.p-servers-edit) .req-servers-edit { display: none !important; }
+html:not(.p-servers-admin) .req-servers-admin { display: none !important; }
+html:not(.p-services-view) .req-services-view { display: none !important; }
+html:not(.p-services-edit) .req-services-edit { display: none !important; }
+html:not(.p-services-admin) .req-services-admin { display: none !important; }
+html:not(.p-sites-view) .req-sites-view { display: none !important; }
+html:not(.p-sites-edit) .req-sites-edit { display: none !important; }
+html:not(.p-watch-view) .req-watch-view { display: none !important; }
+html:not(.p-watch-edit) .req-watch-edit { display: none !important; }
+html:not(.p-audit-view) .req-audit-view { display: none !important; }
+html:not(.p-media-view) .req-media-view { display: none !important; }
+html:not(.p-media-edit) .req-media-edit { display: none !important; }
+html:not(.p-maps-view) .req-maps-view { display: none !important; }
+html:not(.p-maps-edit) .req-maps-edit { display: none !important; }
+html:not(.p-maps-admin) .req-maps-admin { display: none !important; }
+html:not(.p-systems-view) .req-systems-view { display: none !important; }
+html:not(.p-network-view) .req-network-view { display: none !important; }
+html:not(.p-diagram-view) .req-diagram-view { display: none !important; }
+html:not(.p-schedule-view) .req-schedule-view { display: none !important; }
+html:not(.p-archive-view) .req-archive-view { display: none !important; }
+html:not(.p-archive-admin) .req-archive-admin { display: none !important; }
+html:not(.p-users-admin) .req-users-admin { display: none !important; }
