@@ -399,3 +399,6 @@ html:not(.p-schedule-view) .req-schedule-view { display: none !important; }
 html:not(.p-archive-view) .req-archive-view { display: none !important; }
 html:not(.p-archive-admin) .req-archive-admin { display: none !important; }
 html:not(.p-users-admin) .req-users-admin { display: none !important; }
+html:not(.p-guest-view) .req-guest-view { display: none !important; }
+html:not(.p-guest-edit) .req-guest-edit { display: none !important; }
+html:not(.p-guest-admin) .req-guest-admin { display: none !important; }
