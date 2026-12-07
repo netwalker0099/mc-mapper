@@ -401,6 +401,9 @@ html:not(.p-archive-admin) .req-archive-admin { display: none !important; }
 html:not(.p-users-admin) .req-users-admin { display: none !important; }
 html:not(.p-links-view) .req-links-view { display: none !important; }
 html:not(.p-links-admin) .req-links-admin { display: none !important; }
+html:not(.p-backups-view) .req-backups-view { display: none !important; }
+html:not(.p-backups-edit) .req-backups-edit { display: none !important; }
+html:not(.p-backups-admin) .req-backups-admin { display: none !important; }
 html:not(.p-guest-view) .req-guest-view { display: none !important; }
 html:not(.p-guest-edit) .req-guest-edit { display: none !important; }
 html:not(.p-guest-admin) .req-guest-admin { display: none !important; }
