@@ -1,6 +1,6 @@
 /* Ninjas UI: the shared look of the homelab's panels (gameadmin, dashboard, maps, AI broker).
    Inspired by Macro (github.com/macro-inc/macro): near-black neutral surfaces, hairline edges,
-   an icon rail, a section sidebar inside one rounded frame, pill controls, quiet type, colour
+   an icon rail, a section sidebar inside one rounded frame, pill controls, quiet type, color
    only for status. Canonical copy: hosts/docker-personal/gameadmin/static/ui.css (served at
    /ui.css); the dashboard, mc-mapper and ai-broker keep copies: see docs/design.md. */
 
