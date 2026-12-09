@@ -2,8 +2,8 @@
 
 Reads Minecraft Java world files directly (no server plugin, no game client) and renders a
 **topographic map** of each dimension, with **x / y / z and the block under the mouse** in a
-small self-contained web viewer. Built for the Taylor House game admin panel
-(`https://gameadmin.weareninjas.org/maps/`), but the viewer works from any static file server.
+small self-contained web viewer. Built for a homelab game admin panel (served there at `/maps/`),
+but the viewer works from any static file server.
 
 ## What it draws
 

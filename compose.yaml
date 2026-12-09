@@ -1,6 +1,6 @@
 # mc-mapper on docker-personal (/data/stacks/mcmap): renders the Minecraft worlds into
 # map tiles in ./out every night at 03:15 (changed regions only). The worlds are mounted
-# read-only; gameadmin serves ./viewer and ./out at https://gameadmin.weareninjas.org/maps/.
+# read-only; gameadmin serves ./viewer and ./out at /maps/.
 services:
   mcmap:
     build: .
